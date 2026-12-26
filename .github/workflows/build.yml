@@ -743,7 +743,7 @@ jobs:
 
       - name: Send IRC notification
         env:
-          IRC_CHANNEL: "#glftpd"
+          IRC_CHANNEL: "#gl-zou"
           IRC_CHANNEL_KEY: ${{ secrets.IRC_CHANNEL_KEY }}
           COMMIT_AUTHOR: ${{ github.actor }}
           COMMIT_BRANCH: ${{ github.ref_name }}

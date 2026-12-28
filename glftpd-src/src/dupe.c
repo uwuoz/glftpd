@@ -476,21 +476,14 @@ static int df_cache_lookup(const char *dupename, time_t timenfo, char ignore_cas
 }
 
 /* Verify a single cached hit record on disk to guard against same-tick cross-process undupes. */
-static int df_verify_cached_hit(const char *dupefile, int idx, time_t timenfo, char ignore_case, const char *dupename, struct dupefile *out_rec)
+static int df_verify_cached_hit(FILE *fp, int idx, time_t timenfo, char ignore_case, const char *dupename, struct dupefile *out_rec)
 {
-    FILE *fp;
     struct dupefile disk_rec;
     off_t offset = (df_cache_start_rec + (off_t) idx) * (off_t) sizeof(struct dupefile);
 
-    fp = fopen(dupefile, "rb");
-    if (fp == NULL)
-        return 0;
     if (fseeko(fp, offset, SEEK_SET) != 0 ||
-        fread(&disk_rec, sizeof(struct dupefile), 1, fp) != 1) {
-        fclose(fp);
+        fread(&disk_rec, sizeof(struct dupefile), 1, fp) != 1)
         return 0;
-    }
-    fclose(fp);
 
     disk_rec.filename[sizeof(disk_rec.filename) - 1] = '\0';
     disk_rec.uploader[sizeof(disk_rec.uploader) - 1] = '\0';
@@ -519,38 +512,39 @@ int dupechk(char *dupename, time_t timenfo, char ignore_case, char *fullname)
 
     gl_auto_check_sprintf(dupefile, sizeof(dupefile), "%s/logs/dupefile", datapath);
 
-    if (stat(dupefile, &stats) != 0 || stats.st_size < (off_t) sizeof(struct dupefile)) {
+    /* Open-first + fstat() avoids TOCTOU between path metadata check and open. */
+    if ((fp = fopen(dupefile, "rb")) == NULL) {
         df_cache_invalidate();
         return 0;
     }
-
-    /* Fast path: cached tail matches current dupefile metadata -> avoid fopen/fread/memcpy. */
-    if (df_cache_matches_stat(&stats)) {
-        hit_idx = df_cache_lookup(dupename, timenfo, ignore_case);
-        if (hit_idx >= 0) {
-            if (stats.st_mtime >= time(NULL) - 1) {
-                struct dupefile verified;
-                if (df_verify_cached_hit(dupefile, hit_idx, timenfo, ignore_case, dupename, &verified)) {
-                    df_announce_dupe(&verified, dupename, fullname);
-                    return 1;
-                }
-                df_cache_invalidate();
-            } else {
-                df_announce_dupe(&df_cache[hit_idx], dupename, fullname);
-                return 1;
-            }
-        } else if (df_cache_start_rec == 0 || (df_cache_has_nonzero && df_cache_min_timeup < timenfo)) {
-            return 0;
-        }
-    }
-
-    if ((fp = fopen(dupefile, "rb")) == NULL)
-        return 0;
 
     if (fstat(fileno(fp), &stats) != 0 || stats.st_size < (off_t) sizeof(struct dupefile)) {
         fclose(fp);
         df_cache_invalidate();
         return 0;
+    }
+
+    /* Fast path: cached tail matches open dupefile metadata -> avoid fread/memcpy. */
+    if (df_cache_matches_stat(&stats)) {
+        hit_idx = df_cache_lookup(dupename, timenfo, ignore_case);
+        if (hit_idx >= 0) {
+            if (stats.st_mtime >= time(NULL) - 1) {
+                struct dupefile verified;
+                if (df_verify_cached_hit(fp, hit_idx, timenfo, ignore_case, dupename, &verified)) {
+                    df_announce_dupe(&verified, dupename, fullname);
+                    fclose(fp);
+                    return 1;
+                }
+                df_cache_invalidate();
+            } else {
+                df_announce_dupe(&df_cache[hit_idx], dupename, fullname);
+                fclose(fp);
+                return 1;
+            }
+        } else if (df_cache_start_rec == 0 || (df_cache_has_nonzero && df_cache_min_timeup < timenfo)) {
+            fclose(fp);
+            return 0;
+        }
     }
 
     if (!df_cache_matches_stat(&stats)) {

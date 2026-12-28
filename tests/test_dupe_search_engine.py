@@ -33,6 +33,7 @@ Covers:
 import sys
 import time
 from gltest_common import GLClient, TestSuite
+from test_config_opts import ConfigManager
 
 def run_tests(host="127.0.0.1", port=2121):
     suite = TestSuite("Dupe Engine, Directory Catalog & File Management Suite")
@@ -95,56 +96,80 @@ def run_tests(host="127.0.0.1", port=2121):
             print(f"[FAIL] {label}: expected {expected}, got {got_c}: {got_r}")
             suite.failed_tests.append((label, cmd_desc, expected, got_c, got_r))
 
-    dupe_test_dir = "/dupe_cache_test_dir"
-    dupe_test_files = [
-        "dc_seed_01.bin",
-        "dc_seed_02.bin",
-        "DC_SEED_01.BIN",
-        "dc_cross_sess.bin",
-    ]
-    client2 = None
-    try:
-        client.send_cmd("TYPE I")
-        for fn in dupe_test_files:
-            client.send_cmd(f"SITE UNDUPE {fn}")
-        client.send_cmd(f"MKD {dupe_test_dir}")
+    cfg = ConfigManager()
+    if cfg.is_available:
+        dupe_test_dir = "/dupe_cache_test_dir"
+        dupe_sub_dir = f"{dupe_test_dir}/sub"
+        dupe_test_files = [
+            "dc_seed_01.bin",
+            "dc_seed_02.bin",
+            "DC_SEED_01.BIN",
+            "dc_cross_sess.bin",
+        ]
+        c_s1 = None
+        c_s2 = None
+        try:
+            cfg.reset_to_original()
+            cfg.set_directive("deny_fxp_loopback", "deny_fxp_loopback no *")
+            time.sleep(0.2)
 
-        c_u1, r_u1 = upload_file(client, f"{dupe_test_dir}/dc_seed_01.bin")
-        record_check("Initial STOR populates dupe cache", c_u1 == 226, f"code {c_u1}", "STOR dc_seed_01.bin", 226, c_u1, r_u1)
+            c_s1 = GLClient(host, port)
+            if c_s1.connect():
+                c_s1.read_reply()
+                ok1, _, _ = c_s1.login("glftpd", "any")
+                if ok1:
+                    c_s1.send_cmd("TYPE I")
+                    for fn in dupe_test_files:
+                        c_s1.send_cmd(f"SITE UNDUPE {fn}")
+                    c_s1.send_cmd(f"MKD {dupe_test_dir}")
+                    c_s1.send_cmd(f"MKD {dupe_sub_dir}")
 
-        c_u2, r_u2 = upload_file(client, f"{dupe_test_dir}/dc_seed_02.bin")
-        record_check("Second unique STOR succeeds via hot cache", c_u2 == 226, f"code {c_u2}", "STOR dc_seed_02.bin", 226, c_u2, r_u2)
+                    c_u1, r_u1 = upload_file(c_s1, f"{dupe_test_dir}/dc_seed_01.bin")
+                    record_check("Initial STOR populates dupe cache", c_u1 == 226, f"code {c_u1}", "STOR dc_seed_01.bin", 226, c_u1, r_u1)
 
-        c_dup, r_dup = upload_file(client, f"{dupe_test_dir}/dc_seed_01.bin")
-        record_check("Duplicate STOR rejected with 553 from cache", c_dup == 553, f"code {c_dup}", "STOR dc_seed_01.bin (dup)", 553, c_dup, r_dup)
+                    c_u2, r_u2 = upload_file(c_s1, f"{dupe_test_dir}/dc_seed_02.bin")
+                    record_check("Second unique STOR succeeds via hot cache", c_u2 == 226, f"code {c_u2}", "STOR dc_seed_02.bin", 226, c_u2, r_u2)
 
-        c_case, r_case = upload_file(client, f"{dupe_test_dir}/DC_SEED_01.BIN")
-        record_check("Case-sensitive dupe check allows different-case filename", c_case == 226, f"code {c_case}", "STOR DC_SEED_01.BIN", 226, c_case, r_case)
+                    # Upload same filename into a separate subdir so file-exists does not short-circuit dupechk()
+                    c_dup, r_dup = upload_file(c_s1, f"{dupe_sub_dir}/dc_seed_01.bin")
+                    record_check("Duplicate STOR in subdir rejected with 553 dupe from cache", c_dup == 553 and "dupe" in r_dup.lower(), f"code {c_dup}", "STOR sub/dc_seed_01.bin (dup)", "553 dupe", c_dup, r_dup)
 
-        # Cross-session PREDUPE + UNDUPE freshness check against warm Session A cache
-        client2 = GLClient(host, port)
-        if client2.connect():
-            client2.read_reply()
-            ok2, _, _ = client2.login("glftpd", "any")
-            if ok2:
-                suite.assert_cmd(client2, "SITE PREDUPE dc_cross_sess.bin", 200, None, "Session B adds cross-session PREDUPE entry")
-                c_x1, r_x1 = upload_file(client, f"{dupe_test_dir}/dc_cross_sess.bin")
-                record_check("Session A detects cross-session PREDUPE immediately", c_x1 == 553, f"code {c_x1}", "STOR dc_cross_sess.bin", 553, c_x1, r_x1)
+                    c_case, r_case = upload_file(c_s1, f"{dupe_sub_dir}/DC_SEED_01.BIN")
+                    record_check("Case-sensitive dupe check allows different-case filename", c_case == 226, f"code {c_case}", "STOR sub/DC_SEED_01.BIN", 226, c_case, r_case)
 
-                suite.assert_cmd(client2, "SITE UNDUPE dc_cross_sess.bin", 200, None, "Session B undupes cross-session entry in-place")
-                c_x2, r_x2 = upload_file(client, f"{dupe_test_dir}/dc_cross_sess.bin")
-                record_check("Session A allows STOR immediately after cross-session UNDUPE", c_x2 == 226, f"code {c_x2}", "STOR dc_cross_sess.bin (post-undupe)", 226, c_x2, r_x2)
-    finally:
-        if client2 is not None:
-            try:
-                client2.send_cmd("QUIT")
-            except Exception:
-                pass
-            client2.close()
-        for fn in dupe_test_files:
-            client.send_cmd(f"DELE {dupe_test_dir}/{fn}")
-            client.send_cmd(f"SITE UNDUPE {fn}")
-        client.send_cmd(f"RMD {dupe_test_dir}")
+                    # Cross-session PREDUPE + UNDUPE freshness check against warm Session A cache
+                    c_s2 = GLClient(host, port)
+                    if c_s2.connect():
+                        c_s2.read_reply()
+                        ok2, _, _ = c_s2.login("glftpd", "any")
+                        if ok2:
+                            suite.assert_cmd(c_s2, "SITE PREDUPE dc_cross_sess.bin", 200, None, "Session B adds cross-session PREDUPE entry")
+                            c_x1, r_x1 = upload_file(c_s1, f"{dupe_test_dir}/dc_cross_sess.bin")
+                            record_check("Session A detects cross-session PREDUPE immediately", c_x1 == 553 and "dupe" in r_x1.lower(), f"code {c_x1}", "STOR dc_cross_sess.bin", "553 dupe", c_x1, r_x1)
+
+                            suite.assert_cmd(c_s2, "SITE UNDUPE dc_cross_sess.bin", 200, None, "Session B undupes cross-session entry in-place")
+                            c_x2, r_x2 = upload_file(c_s1, f"{dupe_test_dir}/dc_cross_sess.bin")
+                            record_check("Session A allows STOR immediately after cross-session UNDUPE", c_x2 == 226, f"code {c_x2}", "STOR dc_cross_sess.bin (post-undupe)", 226, c_x2, r_x2)
+        finally:
+            if c_s2 is not None:
+                try:
+                    c_s2.send_cmd("QUIT")
+                except Exception:
+                    pass
+                c_s2.close()
+            if c_s1 is not None:
+                for fn in dupe_test_files:
+                    c_s1.send_cmd(f"DELE {dupe_test_dir}/{fn}")
+                    c_s1.send_cmd(f"DELE {dupe_sub_dir}/{fn}")
+                    c_s1.send_cmd(f"SITE UNDUPE {fn}")
+                c_s1.send_cmd(f"RMD {dupe_sub_dir}")
+                c_s1.send_cmd(f"RMD {dupe_test_dir}")
+                try:
+                    c_s1.send_cmd("QUIT")
+                except Exception:
+                    pass
+                c_s1.close()
+            cfg.reset_to_original()
 
     # -------------------------------------------------------------------------
     print("\n--- 2. Directory Dupe Database Operations ---")

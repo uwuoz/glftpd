@@ -2,6 +2,10 @@
 !!!!! IF YOU RUN INTO ANY CRASH IN error.log WITH THIS BUILD PLEASE LET THE DEVELOPERS KNOW !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 glFTPd v2.19 (2027-xx-xx):
+Change:	Optimized SITE SEARCH (slocate()) and hms_format() in newfive.c with DIRLOG_SCAN_CHUNK
+	buffered reads, one-time search-term pre-parsing, zero-copy ASCII case-insensitive matching
+	before privpath/home checks, O(1) integer division in hms_format(), and NULL guards after
+	pw_locate() in strip_homedir()/show_newx().
 Change:	Optimized glstrings loading and stringreply() lookup in strings.c with a single-read
 	contiguous arena loader and a 1024-entry O(1) direct index table, and fixed the permanent
 	FILE* descriptor leak and uninitialized tail next pointer in read_stringfile().

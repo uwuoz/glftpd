@@ -2,6 +2,11 @@
 !!!!! IF YOU RUN INTO ANY CRASH IN error.log WITH THIS BUILD PLEASE LET THE DEVELOPERS KNOW !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 glFTPd v2.19 (2027-xx-xx):
+Fix:	Fixed valueless TAGLINE/USER heap over-read, off-by-one record.arg[MAX_ARGS] OOB write,
+	small-file alloca() buffer size, FD leak/TOCTOU in update_user(), malloc()/NUL checks,
+	signed char length truncation, and lock leak in glexternal-v1.0/common/userfile.c;
+	bounded -s section against ug.statsection[10] in glexternal-v1.0/stats/stats.c; and
+	added calloc() NULL check and size_t allocation guards in glexternal-v1.0/common/acl.c.
 Fix:	Fixed heap buffer over-read/over-write in load_groupfile() (glftpd-src/src/groupfile.c)
 	when a groupfile lacks a trailing newline, signed char length truncation in isgroupfile(),
 	and lock leaks on load failure in lockload_groupfile(); fixed matching small-file alloca()

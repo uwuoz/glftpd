@@ -2,6 +2,12 @@
 !!!!! IF YOU RUN INTO ANY CRASH IN error.log WITH THIS BUILD PLEASE LET THE DEVELOPERS KNOW !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 glFTPd v2.19 (2027-xx-xx):
+Fix:	Fixed heap buffer over-read/over-write in load_groupfile() (glftpd-src/src/groupfile.c)
+	when a groupfile lacks a trailing newline, signed char length truncation in isgroupfile(),
+	and lock leaks on load failure in lockload_groupfile(); fixed matching small-file alloca()
+	stack overflow, valueless GROUP/GROUPNFO over-read, off-by-one arg[MAX_GARGS] OOB write,
+	and FD/TOCTOU issues in glexternal-v1.0/common/groupfile.c; added calloc() NULL check and
+	size_t allocation cast in cookie.c.
 Fix:	Fixed reverse-scan cursor bug in nukelog_edit() (glftpd-src/src/nukelog.c and
 	glexternal-v1.0/common/nukelog.c) where fwrite() left the file offset unrewound on a match,
 	skipping earlier matching records; replaced stat() after fopen() and unsigned-negated fseek()

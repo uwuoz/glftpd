@@ -2,6 +2,9 @@
 !!!!! IF YOU RUN INTO ANY CRASH IN error.log WITH THIS BUILD PLEASE LET THE DEVELOPERS KNOW !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 glFTPd v2.19 (2027-xx-xx):
+New:	Added RFC 2389 / RFC 2640 OPTS command support for OPTS UTF8 ON and OPTS UTF8 OFF
+	when show_extension_utf8 is enabled (returns 502 when disabled, 501 for unknown or
+	malformed options).
 Fix:	Fixed heap buffer over-read/over-write in load_groupfile() (glftpd-src/src/groupfile.c)
 	when a groupfile lacks a trailing newline, signed char length truncation in isgroupfile(),
 	and lock leaks on load failure in lockload_groupfile(); fixed matching small-file alloca()
